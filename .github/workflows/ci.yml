@@ -1,0 +1,47 @@
+name: CI - Hospital Appointment Booking System
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["main", "master"]
+
+jobs:
+  test:
+    name: Pytest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run automated test suite
+        env:
+          TESTING: "true"
+          DATABASE_PATH: ":memory:"
+          SEED_DEMO_DATA: "false"
+        run: pytest -v
+
+      - name: Verify application factory and smoke health check
+        env:
+          TESTING: "true"
+          DATABASE_PATH: ":memory:"
+          SEED_DEMO_DATA: "true"
+        run: |
+          python -c "from app import create_app; app = create_app(); c = app.test_client(); assert c.get('/api/health').status_code == 200; assert c.get('/').status_code == 200; print('Smoke check passed!')"

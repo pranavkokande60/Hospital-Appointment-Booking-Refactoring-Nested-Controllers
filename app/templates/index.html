@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ hospital_name }} — Appointment Booking System</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </div>
+        <div>
+          <h1>{{ hospital_name }}</h1>
+          <p class="brand-sub">Hospital Appointment Booking System</p>
+        </div>
+      </div>
+
+      <div class="topbar-meta">
+        <span class="status-dot-pill" id="api-health-pill">
+          <span class="dot"></span>
+          <span>API Connected</span>
+        </span>
+        <button type="button" class="btn btn-primary btn-sm" id="quick-book-btn">
+          + Book Appointment
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="nav-strip" aria-label="Main navigation">
+    <div class="container nav-tabs" role="tablist">
+      <button type="button" class="nav-tab active" data-view="overview" role="tab" aria-selected="true">
+        Overview
+      </button>
+      <button type="button" class="nav-tab" data-view="booking" role="tab" aria-selected="false">
+        Book Appointment
+      </button>
+      <button type="button" class="nav-tab" data-view="appointments" role="tab" aria-selected="false">
+        Appointments
+      </button>
+      <button type="button" class="nav-tab" data-view="doctors" role="tab" aria-selected="false">
+        Doctor Directory
+      </button>
+      <button type="button" class="nav-tab" data-view="patients" role="tab" aria-selected="false">
+        Patient Dashboard
+      </button>
+    </div>
+  </nav>
+
+  <main class="container main-content">
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- OVERVIEW VIEW -->
+    <section id="view-overview" class="view-panel active">
+      <div class="hero-banner card">
+        <div>
+          <span class="eyebrow">Clinical Operations Console</span>
+          <h2>Conflict-Free Scheduling &amp; Patient Care Coordination</h2>
+          <p class="muted">
+            Powered by modular class-based Flask controllers, isolated service rules,
+            and persistent SQLite repositories with real-time slot validation.
+          </p>
+        </div>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-primary" data-jump-view="booking">Schedule Visit</button>
+          <button type="button" class="btn btn-outline" data-jump-view="patients">Register Patient</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <span class="kpi-label">Active Appointments</span>
+          <strong class="kpi-value" id="kpi-active-appts">0</strong>
+          <span class="kpi-sub" id="kpi-appts-breakdown">0 scheduled · 0 confirmed</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Registered Patients</span>
+          <strong class="kpi-value" id="kpi-total-patients">0</strong>
+          <span class="kpi-sub" id="kpi-active-patients">0 active profiles</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Available Doctors</span>
+          <strong class="kpi-value" id="kpi-available-doctors">0</strong>
+          <span class="kpi-sub" id="kpi-total-doctors">of 0 physicians</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Completed &amp; Cancelled</span>
+          <strong class="kpi-value" id="kpi-completed-appts">0</strong>
+          <span class="kpi-sub" id="kpi-cancelled-appts">0 cancelled</span>
+        </article>
+      </div>
+
+      <div class="overview-split">
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h3>Upcoming Appointments</h3>
+              <p class="muted">Scheduled and confirmed visits ready for triage or check-in.</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" data-jump-view="appointments">
+              View All
+            </button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Patient</th>
+                  <th>Doctor</th>
+                  <th>Date &amp; Slot</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="overview-upcoming-body">
+                <tr><td colspan="5" class="empty-cell">Loading appointments...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h3>Specialties On Duty</h3>
+              <p class="muted">Active hospital departments accepting bookings today.</p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" data-jump-view="doctors">
+              Manage
+            </button>
+          </div>
+          <div id="overview-doctors-list" class="mini-doctor-list">
+            <p class="muted">Loading doctors...</p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- BOOK APPOINTMENT VIEW -->
+    <section id="view-booking" class="view-panel" hidden>
+      <div class="booking-grid">
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h3>Book a Medical Appointment</h3>
+              <p class="muted">Select a patient, specialist, date, and open consultation slot.</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="booking-new-patient-btn">
+              + New Patient
+            </button>
+          </div>
+
+          <div id="booking-alert" class="inline-alert" hidden></div>
+
+          <form id="booking-form" class="stack-form">
+            <div class="form-row">
+              <label>
+                <span>Patient *</span>
+                <select id="book-patient-id" required>
+                  <option value="">Select a patient...</option>
+                </select>
+              </label>
+              <label>
+                <span>Filter Specialization</span>
+                <select id="book-specialization-filter">
+                  <option value="">All Specializations</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="form-row">
+              <label>
+                <span>Doctor *</span>
+                <select id="book-doctor-id" required>
+                  <option value="">Select a doctor...</option>
+                </select>
+              </label>
+              <label>
+                <span>Appointment Date *</span>
+                <input type="date" id="book-date" required />
+              </label>
+            </div>
+
+            <div class="slot-picker-box">
+              <div class="slot-picker-head">
+                <span class="field-label">Select Time Slot *</span>
+                <span class="muted small-text" id="slot-status-hint">
+                  Choose a doctor and date to inspect real-time slot availability.
+                </span>
+              </div>
+              <div id="slot-grid" class="slot-grid"></div>
+              <input type="hidden" id="book-time-slot" required />
+            </div>
+
+            <label>
+              <span>Reason for Visit *</span>
+              <input
+                type="text"
+                id="book-reason"
+                required
+                minlength="3"
+                maxlength="300"
+                placeholder="e.g., Follow-up cardiology consultation"
+              />
+            </label>
+
+            <label>
+              <span>Clinical Notes (Optional)</span>
+              <textarea
+                id="book-notes"
+                rows="2"
+                maxlength="500"
+                placeholder="Symptoms, allergies, or preparation notes..."
+              ></textarea>
+            </label>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="submit-booking-btn">
+                Confirm Appointment Booking
+              </button>
+              <button type="button" class="btn btn-ghost" id="reset-booking-btn">
+                Reset Form
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <aside class="card doctor-preview-card">
+          <h3>Selected Specialist Profile</h3>
+          <div id="selected-doctor-preview" class="doctor-preview-empty">
+            <p class="muted">
+              Pick a doctor from the form to review consultation fees, working days, and
+              department details.
+            </p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- APPOINTMENTS MANAGEMENT VIEW -->
+    <section id="view-appointments" class="view-panel" hidden>
+      <section class="card">
+        <div class="section-head wrap-head">
+          <div>
+            <h3>Appointment Management</h3>
+            <p class="muted">Track consultation statuses, confirm visits, or cancel bookings.</p>
+          </div>
+          <div class="filters-bar">
+            <select id="filter-appt-status" aria-label="Filter by status">
+              <option value="">All Statuses</option>
+              <option value="scheduled">Scheduled</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="no_show">No Show</option>
+            </select>
+            <select id="filter-appt-doctor" aria-label="Filter by doctor">
+              <option value="">All Doctors</option>
+            </select>
+            <input type="date" id="filter-appt-date" aria-label="Filter by date" />
+            <button type="button" class="btn btn-ghost btn-sm" id="clear-appt-filters-btn">
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Patient</th>
+                <th>Doctor &amp; Specialty</th>
+                <th>Date</th>
+                <th>Time</th>
+                <th>Reason</th>
+                <th>Status</th>
+                <th>Manage</th>
+              </tr>
+            </thead>
+            <tbody id="appointments-table-body">
+              <tr><td colspan="7" class="empty-cell">Loading appointments...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- DOCTOR DIRECTORY VIEW -->
+    <section id="view-doctors" class="view-panel" hidden>
+      <section class="card">
+        <div class="section-head wrap-head">
+          <div>
+            <h3>Doctor Directory &amp; Availability</h3>
+            <p class="muted">Browse specialists, toggle availability, or add new physicians.</p>
+          </div>
+          <div class="filters-bar">
+            <input
+              type="search"
+              id="filter-doctor-search"
+              placeholder="Search name or department..."
+              aria-label="Search doctors"
+            />
+            <select id="filter-doctor-spec" aria-label="Filter by specialization">
+              <option value="">All Specializations</option>
+            </select>
+            <select id="filter-doctor-avail" aria-label="Filter by availability">
+              <option value="">All Availability</option>
+              <option value="true">Available Only</option>
+              <option value="false">Unavailable Only</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" id="open-doctor-modal-btn">
+              + Add Doctor
+            </button>
+          </div>
+        </div>
+
+        <div id="doctors-card-grid" class="doctors-grid">
+          <p class="muted">Loading doctors...</p>
+        </div>
+      </section>
+    </section>
+
+    <!-- PATIENT DASHBOARD VIEW -->
+    <section id="view-patients" class="view-panel" hidden>
+      <section class="card">
+        <div class="section-head wrap-head">
+          <div>
+            <h3>Patient Registry &amp; Dashboard</h3>
+            <p class="muted">Register patients, update medical profiles, and inspect status.</p>
+          </div>
+          <div class="filters-bar">
+            <input
+              type="search"
+              id="filter-patient-search"
+              placeholder="Search name, email, phone..."
+              aria-label="Search patients"
+            />
+            <select id="filter-patient-active" aria-label="Filter by active status">
+              <option value="">All Patients</option>
+              <option value="true">Active Only</option>
+              <option value="false">Inactive Only</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" id="open-patient-modal-btn">
+              + Register Patient
+            </button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Patient Name</th>
+                <th>Contact</th>
+                <th>Age / Gender</th>
+                <th>Blood Group</th>
+                <th>Notes</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="patients-table-body">
+              <tr><td colspan="7" class="empty-cell">Loading patients...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <!-- PATIENT MODAL -->
+  <div id="patient-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="patient-modal-title">
+      <div class="modal-head">
+        <h3 id="patient-modal-title">Register New Patient</h3>
+        <button type="button" class="icon-close" data-close-modal="patient-modal" aria-label="Close">
+          &times;
+        </button>
+      </div>
+      <form id="patient-form" class="stack-form">
+        <input type="hidden" id="patient-edit-id" />
+        <div class="form-row">
+          <label>
+            <span>Full Name *</span>
+            <input type="text" id="patient-name" required minlength="2" placeholder="Alex Morgan" />
+          </label>
+          <label>
+            <span>Email Address *</span>
+            <input type="email" id="patient-email" required placeholder="alex@example.com" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            <span>Phone Number *</span>
+            <input type="tel" id="patient-phone" required placeholder="+1-555-310-4409" />
+          </label>
+          <label>
+            <span>Age *</span>
+            <input type="number" id="patient-age" required min="0" max="120" placeholder="32" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            <span>Gender *</span>
+            <select id="patient-gender" required>
+              <option value="female">Female</option>
+              <option value="male">Male</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label>
+            <span>Blood Group</span>
+            <select id="patient-blood-group">
+              <option value="">Not specified</option>
+              <option value="A+">A+</option>
+              <option value="A-">A-</option>
+              <option value="B+">B+</option>
+              <option value="B-">B-</option>
+              <option value="AB+">AB+</option>
+              <option value="AB-">AB-</option>
+              <option value="O+">O+</option>
+              <option value="O-">O-</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          <span>Medical Notes</span>
+          <textarea id="patient-notes" rows="2" placeholder="Allergies, chronic conditions..."></textarea>
+        </label>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="patient-active" checked />
+          <span>Active Patient Profile</span>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Save Patient</button>
+          <button type="button" class="btn btn-ghost" data-close-modal="patient-modal">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- DOCTOR MODAL -->
+  <div id="doctor-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="doctor-modal-title">
+      <div class="modal-head">
+        <h3 id="doctor-modal-title">Add Specialist Physician</h3>
+        <button type="button" class="icon-close" data-close-modal="doctor-modal" aria-label="Close">
+          &times;
+        </button>
+      </div>
+      <form id="doctor-form" class="stack-form">
+        <div class="form-row">
+          <label>
+            <span>Doctor Name *</span>
+            <input type="text" id="doctor-name" required minlength="2" placeholder="Dr. Jordan Patel" />
+          </label>
+          <label>
+            <span>Email Address *</span>
+            <input type="email" id="doctor-email" required placeholder="jordan.patel@carepulse.org" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            <span>Phone Number *</span>
+            <input type="tel" id="doctor-phone" required placeholder="+1-555-201-2200" />
+          </label>
+          <label>
+            <span>Specialization *</span>
+            <input type="text" id="doctor-specialization" required placeholder="Endocrinology" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            <span>Department *</span>
+            <input type="text" id="doctor-department" required placeholder="Metabolic & Endocrine Wing" />
+          </label>
+          <label>
+            <span>Experience (Years)</span>
+            <input type="number" id="doctor-experience" min="0" max="70" value="5" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label>
+            <span>Consultation Fee ($)</span>
+            <input type="number" id="doctor-fee" min="0" step="0.01" value="140" />
+          </label>
+          <label>
+            <span>Time Slots (comma-separated HH:MM)</span>
+            <input type="text" id="doctor-slots" value="09:00, 10:00, 11:00, 14:00, 15:00" />
+          </label>
+        </div>
+        <div>
+          <span class="field-label">Working Days *</span>
+          <div class="days-check-grid" id="doctor-days-checks">
+            <label><input type="checkbox" value="Monday" checked /> Mon</label>
+            <label><input type="checkbox" value="Tuesday" checked /> Tue</label>
+            <label><input type="checkbox" value="Wednesday" checked /> Wed</label>
+            <label><input type="checkbox" value="Thursday" checked /> Thu</label>
+            <label><input type="checkbox" value="Friday" checked /> Fri</label>
+            <label><input type="checkbox" value="Saturday" /> Sat</label>
+            <label><input type="checkbox" value="Sunday" /> Sun</label>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Register Doctor</button>
+          <button type="button" class="btn btn-ghost" data-close-modal="doctor-modal">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
