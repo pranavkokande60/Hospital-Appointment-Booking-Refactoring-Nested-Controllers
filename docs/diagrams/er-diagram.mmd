@@ -1,0 +1,47 @@
+erDiagram
+    PATIENTS {
+        TEXT id PK "UUID primary key"
+        TEXT name "NOT NULL"
+        TEXT email UK "NOT NULL, UNIQUE"
+        TEXT phone "NOT NULL"
+        INTEGER age "NOT NULL (0..120)"
+        TEXT gender "NOT NULL (male|female|other)"
+        TEXT blood_group "Nullable (A+/A-/B+/B-/AB+/AB-/O+/O-)"
+        TEXT medical_notes "Nullable"
+        INTEGER is_active "NOT NULL DEFAULT 1 (boolean 0/1)"
+        TEXT created_at "NOT NULL (ISO-8601 UTC)"
+        TEXT updated_at "NOT NULL (ISO-8601 UTC)"
+    }
+
+    DOCTORS {
+        TEXT id PK "UUID primary key"
+        TEXT name "NOT NULL"
+        TEXT email UK "NOT NULL, UNIQUE"
+        TEXT phone "NOT NULL"
+        TEXT specialization "NOT NULL (indexed)"
+        TEXT department "NOT NULL"
+        INTEGER experience_years "NOT NULL DEFAULT 1"
+        REAL consultation_fee "NOT NULL DEFAULT 100.0"
+        TEXT available_days "NOT NULL (JSON weekday array)"
+        TEXT available_slots "NOT NULL (JSON HH:MM array)"
+        INTEGER is_available "NOT NULL DEFAULT 1 (indexed, boolean 0/1)"
+        TEXT created_at "NOT NULL (ISO-8601 UTC)"
+        TEXT updated_at "NOT NULL (ISO-8601 UTC)"
+    }
+
+    APPOINTMENTS {
+        TEXT id PK "UUID primary key"
+        TEXT patient_id FK "NOT NULL -> patients.id ON DELETE CASCADE"
+        TEXT doctor_id FK "NOT NULL -> doctors.id ON DELETE CASCADE"
+        TEXT appointment_date "NOT NULL (YYYY-MM-DD, indexed)"
+        TEXT time_slot "NOT NULL (HH:MM, indexed)"
+        TEXT reason "NOT NULL"
+        TEXT notes "Nullable"
+        TEXT cancellation_reason "Nullable"
+        TEXT status "NOT NULL (scheduled|confirmed|completed|cancelled|no_show)"
+        TEXT created_at "NOT NULL (ISO-8601 UTC)"
+        TEXT updated_at "NOT NULL (ISO-8601 UTC)"
+    }
+
+    PATIENTS ||--o{ APPOINTMENTS : "books (patient_id)"
+    DOCTORS ||--o{ APPOINTMENTS : "conducts (doctor_id)"

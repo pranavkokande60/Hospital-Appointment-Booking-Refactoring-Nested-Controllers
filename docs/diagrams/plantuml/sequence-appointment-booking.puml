@@ -1,0 +1,66 @@
+@startuml
+title Sequence Diagram — Appointment Booking (POST /api/appointments)
+autonumber
+
+actor "Patient / Clinical Staff" as User
+participant "API Blueprint\n(router.py)" as Router
+participant "AppointmentController" as Ctrl
+participant "AppointmentService" as ApptSvc
+participant "PatientService" as PatSvc
+participant "DoctorService" as DocSvc
+participant "SQLiteAppointmentRepository" as ApptRepo
+database "DatabaseManager\n(SQLite)" as DB
+
+User -> Router : POST /api/appointments (JSON)
+Router -> Ctrl : book_appointment()
+Ctrl -> Ctrl : handle_action(action)
+Ctrl -> Ctrl : get_json_body(required=True) & require_fields(...)
+Ctrl -> ApptSvc : book_appointment(payload)
+
+ApptSvc -> ApptSvc : validate IDs, date (no past), time_slot, reason, notes
+ApptSvc -> PatSvc : get_patient(patient_id)
+PatSvc --> ApptSvc : Patient (or 404 NotFoundError)
+
+alt Patient inactive
+    ApptSvc --> Ctrl : raise InvalidOperationError
+    Ctrl --> User : 400 INVALID_OPERATION
+else Patient active
+    ApptSvc -> DocSvc : get_doctor(doctor_id)
+    DocSvc --> ApptSvc : Doctor (or 404 NotFoundError)
+
+    alt Unavailable doctor / off-day / slot not in schedule
+        ApptSvc --> Ctrl : raise InvalidOperationError
+        Ctrl --> User : 400 INVALID_OPERATION
+    else Doctor & schedule valid
+        ApptSvc -> ApptSvc : _ensure_no_booking_conflicts(...)
+        ApptSvc -> ApptRepo : find_active_doctor_slot(doctor_id, date, slot)
+        ApptRepo -> DB : SELECT ... WHERE doctor_id=? AND appointment_date=? AND time_slot=? AND status IN ('scheduled','confirmed')
+        DB --> ApptRepo : row or None
+        ApptRepo --> ApptSvc : Appointment or None
+
+        alt Doctor slot already occupied
+            ApptSvc --> Ctrl : raise ConflictError
+            Ctrl --> User : 409 CONFLICT_ERROR
+        else Doctor slot free
+            ApptSvc -> ApptRepo : find_active_patient_slot(patient_id, date, slot)
+            ApptRepo -> DB : SELECT ... WHERE patient_id=? AND appointment_date=? AND time_slot=? AND status IN ('scheduled','confirmed')
+            DB --> ApptRepo : row or None
+            ApptRepo --> ApptSvc : Appointment or None
+
+            alt Patient overlap exists
+                ApptSvc --> Ctrl : raise ConflictError
+                Ctrl --> User : 409 CONFLICT_ERROR
+            else Conflict-free
+                ApptSvc -> ApptSvc : build Appointment(id=uuid4(), status="scheduled")
+                ApptSvc -> ApptRepo : save(appointment)
+                ApptRepo -> DB : INSERT INTO appointments (...) & SELECT joined metadata
+                DB --> ApptRepo : enriched Appointment
+                ApptRepo --> ApptSvc : Appointment
+                ApptSvc --> Ctrl : Appointment
+                Ctrl -> Ctrl : created(data=appointment.to_dict())
+                Ctrl --> User : 201 Created
+            end
+        end
+    end
+end
+@enduml

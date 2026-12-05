@@ -1,0 +1,53 @@
+@startuml
+title Sequence Diagram — Patient Registration (POST /api/patients)
+autonumber
+
+actor "Patient / Clinical Staff" as User
+participant "API Blueprint\n(router.py)" as Router
+participant "PatientController" as Ctrl
+participant "PatientService" as Svc
+participant "Validators\n(validators.py)" as Val
+participant "SQLitePatientRepository" as Repo
+database "DatabaseManager\n(SQLite)" as DB
+
+User -> Router : POST /api/patients (JSON)
+Router -> Ctrl : register_patient()
+Ctrl -> Ctrl : handle_action(action)
+Ctrl -> Ctrl : get_json_body(required=True)
+
+alt Missing or invalid JSON body
+    Ctrl --> User : 400 VALIDATION_ERROR
+else Valid JSON object
+    Ctrl -> Ctrl : require_fields(payload, ["name", "email", "phone", "age", "gender"])
+    alt Missing required fields
+        Ctrl --> User : 400 VALIDATION_ERROR
+    else Required keys present
+        Ctrl -> Svc : register_patient(payload)
+        Svc -> Val : validate name, email, phone, age, gender, blood_group, medical_notes, is_active
+        alt Validation failure
+            Val --> Svc : raise ValidationError
+            Svc --> Ctrl : propagate ValidationError
+            Ctrl --> User : 400 VALIDATION_ERROR
+        else Validated fields
+            Svc -> Repo : get_by_email(email)
+            Repo -> DB : SELECT * FROM patients WHERE LOWER(email) = ?
+            DB --> Repo : row or None
+            Repo --> Svc : Patient or None
+
+            alt Email already registered
+                Svc --> Ctrl : raise ConflictError
+                Ctrl --> User : 409 CONFLICT_ERROR
+            else Email unique
+                Svc -> Svc : build Patient(id=uuid4(), timestamps=utc_now)
+                Svc -> Repo : save(patient)
+                Repo -> DB : INSERT INTO patients (...) ON CONFLICT(id) DO UPDATE ...
+                DB --> Repo : committed
+                Repo --> Svc : Patient
+                Svc --> Ctrl : Patient
+                Ctrl -> Ctrl : created(data=patient.to_dict())
+                Ctrl --> User : 201 Created
+            end
+        end
+    end
+end
+@enduml

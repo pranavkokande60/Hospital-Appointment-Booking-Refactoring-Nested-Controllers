@@ -54,13 +54,31 @@ This project showcases a real-world backend refactoring in the healthcare domain
 
 ## Architecture Overview
 
-- **Routes (`app/routes/`)**: Flat `Blueprint.add_url_rule()` mappings with zero nested conditionals.
-- **Controllers (`app/controllers/`)**: Class-based adapters inheriting from `BaseController` (`get_json_body`, `require_fields`, `handle_action`).
-- **Services (`app/services/`)**: Pure business rules using guard clauses and early exceptions.
-- **Repositories (`app/repositories/`)**: Parameterized SQLite operations (`SQLitePatientRepository`, `SQLiteDoctorRepository`, `SQLiteAppointmentRepository`).
-- **Configuration (`app/config.py`)**: Environment-variable configuration loaded via `.env` and `os.environ`.
+The application implements a **5-layer dependency-injected Flask architecture** assembled inside `create_app()` (`app/__init__.py`):
 
-For Mermaid diagrams and detailed metrics, see [docs/architecture.md](docs/architecture.md) and [docs/refactoring-report.md](docs/refactoring-report.md).
+- **Routes (`app/routes/`)**: Flat `Blueprint.add_url_rule()` mappings (`router.py`) with zero nested conditionals, plus the dashboard UI route (`web.py`).
+- **Controllers (`app/controllers/`)**: Class-based HTTP adapters (`PatientController`, `DoctorController`, `AppointmentController`) inheriting from `BaseController` (`get_json_body`, `require_fields`, `handle_action`). They translate HTTP transport to domain service calls without embedding business rules or SQL.
+- **Services (`app/services/`)**: Pure domain logic (`PatientService`, `DoctorService`, `AppointmentService`) using guard clauses, early `AppError` exceptions, 3-way booking conflict prevention, per-date slot computation, and the `AppointmentStatus` state machine.
+- **Models (`app/models/`)**: Typed `@dataclass` entities (`Patient`, `Doctor`, `Appointment`) and `StrEnum` definitions (`Gender`, `AppointmentStatus`).
+- **Repositories & Database (`app/repositories/`, `app/database/`)**: Structural `Protocol` contracts (`PatientRepository`, `DoctorRepository`, `AppointmentRepository`) implemented by parameterized SQLite repositories (`SQLitePatientRepository`, `SQLiteDoctorRepository`, `SQLiteAppointmentRepository`) backed by `DatabaseManager` (`PRAGMA foreign_keys = ON`, transactional `session()`).
+- **Configuration & Error Boundary (`app/config.py`, `app/utils/`)**: Immutable `AppConfig` loaded via `.env`, pure `validators.py`, and centralized JSON error handling (`ValidationError`, `NotFoundError`, `ConflictError`, `InvalidOperationError`).
+
+> **Note on `Admin` Role:** The current codebase does not persist an `Admin` model or `admins` table. Administrative operations (doctor registration, availability updates, patient management, status transitions, and `/api/dashboard/summary` KPIs) are exposed through the clinical dashboard and REST controllers; `Admin` is modeled in the UML Class Diagram as a `<<conceptual role>>` interacting with those controller boundaries.
+
+### UML & Architecture Diagrams (`docs/diagrams/`)
+
+All diagrams match the existing codebase and SQLite `SCHEMA_SQL` and are maintained in both **Mermaid** (`.mmd`, rendered directly on GitHub) and **PlantUML** (`.puml`) formats:
+
+| Diagram | Scope | Mermaid | PlantUML |
+| :--- | :--- | :--- | :--- |
+| **UML Class Diagram** | `Patient`, `Doctor`, `Appointment`, conceptual `Admin`, controllers, services, repository protocols, SQLite repos, `DatabaseManager`, and `AppError` hierarchy | [class-diagram.mmd](docs/diagrams/class-diagram.mmd) | [class-diagram.puml](docs/diagrams/plantuml/class-diagram.puml) |
+| **ER Diagram** | `patients`, `doctors`, `appointments` tables, PK/FK/UK constraints, indexes, and `ON DELETE CASCADE` relationships | [er-diagram.mmd](docs/diagrams/er-diagram.mmd) | [er-diagram.puml](docs/diagrams/plantuml/er-diagram.puml) |
+| **Patient Registration Sequence** | `POST /api/patients` payload parsing, validation, email uniqueness guard, and persistence | [sequence-patient-registration.mmd](docs/diagrams/sequence-patient-registration.mmd) | [sequence-patient-registration.puml](docs/diagrams/plantuml/sequence-patient-registration.puml) |
+| **Doctor Availability Sequence** | `GET /api/doctors/<id>/slots` schedule lookup, active booking exclusion, and available slot calculation | [sequence-doctor-availability.mmd](docs/diagrams/sequence-doctor-availability.mmd) | [sequence-doctor-availability.puml](docs/diagrams/plantuml/sequence-doctor-availability.puml) |
+| **Appointment Booking Sequence** | `POST /api/appointments` patient/doctor validation, schedule checks, and 3-way conflict prevention | [sequence-appointment-booking.mmd](docs/diagrams/sequence-appointment-booking.mmd) | [sequence-appointment-booking.puml](docs/diagrams/plantuml/sequence-appointment-booking.puml) |
+| **Appointment Cancellation Sequence** | `DELETE /api/appointments/<id>` state guard (`scheduled`/`confirmed`), reason validation, and slot release | [sequence-appointment-cancellation.mmd](docs/diagrams/sequence-appointment-cancellation.mmd) | [sequence-appointment-cancellation.puml](docs/diagrams/plantuml/sequence-appointment-cancellation.puml) |
+
+For full class boundary tables, design decision rationales, state machine diagrams, and the cross-view traceability matrix, see [docs/architecture.md](docs/architecture.md) and [docs/refactoring-report.md](docs/refactoring-report.md).
 
 ---
 
@@ -107,8 +125,22 @@ refactoring-nested-controllers/
 │       ├── response.py                  # AppError hierarchy & JSON response builders
 │       └── validators.py                # Reusable pure validation helpers
 ├── docs/
-│   ├── architecture.md
-│   └── refactoring-report.md
+│   ├── architecture.md                  # Full UML architecture, boundaries & design decisions
+│   ├── refactoring-report.md            # Legacy vs. refactored comparison & metrics
+│   └── diagrams/
+│       ├── class-diagram.mmd
+│       ├── er-diagram.mmd
+│       ├── sequence-patient-registration.mmd
+│       ├── sequence-doctor-availability.mmd
+│       ├── sequence-appointment-booking.mmd
+│       ├── sequence-appointment-cancellation.mmd
+│       └── plantuml/
+│           ├── class-diagram.puml
+│           ├── er-diagram.puml
+│           ├── sequence-patient-registration.puml
+│           ├── sequence-doctor-availability.puml
+│           ├── sequence-appointment-booking.puml
+│           └── sequence-appointment-cancellation.puml
 ├── legacy/
 │   └── nested_router.py                 # Legacy nested-condition router (for comparison)
 ├── tests/
@@ -250,8 +282,9 @@ GitHub Actions is configured in [.github/workflows/ci.yml](.github/workflows/ci.
 
 ## Documentation
 
-- [Architecture & System Design](docs/architecture.md)
-- [Refactoring Report](docs/refactoring-report.md)
+- [Architecture & UML Mapping](docs/architecture.md) — UML Class Diagram, ER Diagram, Sequence Diagrams, Class Boundaries, Design Decisions, and Traceability Matrix
+- [Diagrams Directory](docs/diagrams/) — Standalone Mermaid (`.mmd`) and PlantUML (`.puml`) diagram sources
+- [Refactoring Report](docs/refactoring-report.md) — Legacy nested-router analysis and refactoring verification
 
 ---
 

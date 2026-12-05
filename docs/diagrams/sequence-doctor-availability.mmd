@@ -1,0 +1,54 @@
+sequenceDiagram
+    autonumber
+    actor User as "Patient / Clinical Staff"
+    participant Router as "API Blueprint (router.py)"
+    participant Ctrl as "DoctorController"
+    participant ApptSvc as "AppointmentService"
+    participant DocSvc as "DoctorService"
+    participant DocRepo as "SQLiteDoctorRepository"
+    participant ApptRepo as "SQLiteAppointmentRepository"
+    participant DB as "DatabaseManager (SQLite)"
+
+    User->>Router: GET /api/doctors/{doctor_id}/slots?date=YYYY-MM-DD
+    Router->>Ctrl: get_doctor_slots(doctor_id)
+    Ctrl->>Ctrl: handle_action(action)
+    Ctrl->>Ctrl: get_query_param("date") or date.today().isoformat()
+    Ctrl->>ApptSvc: get_doctor_slots_for_date(doctor_id, target_date)
+
+    ApptSvc->>DocSvc: get_doctor(doctor_id)
+    DocSvc->>DocRepo: get_by_id(doctor_id)
+    DocRepo->>DB: SELECT * FROM doctors WHERE id = ?
+    DB-->>DocRepo: row or None
+    DocRepo-->>DocSvc: Doctor or None
+
+    alt Doctor not found
+        DocSvc-->>ApptSvc: raise NotFoundError (404)
+        ApptSvc-->>Ctrl: propagate NotFoundError
+        Ctrl-->>User: 404 NOT_FOUND
+    else Doctor exists
+        DocSvc-->>ApptSvc: Doctor
+        ApptSvc->>ApptSvc: validate_appointment_date(target_date, allow_past=True)
+
+        alt Invalid ISO date format
+            ApptSvc-->>Ctrl: raise ValidationError (400)
+            Ctrl-->>User: 400 VALIDATION_ERROR
+        else Valid date
+            ApptSvc->>ApptSvc: weekday = date.fromisoformat(date).strftime("%A")
+            ApptSvc->>ApptSvc: works_on_day = weekday in doctor.available_days
+            ApptSvc->>ApptRepo: list_all(doctor_id=doctor.id, appointment_date=normalized_date)
+            ApptRepo->>DB: SELECT a.*, p.name, d.name, d.specialization FROM appointments a LEFT JOIN ... WHERE a.doctor_id = ? AND a.appointment_date = ?
+            DB-->>ApptRepo: appointment rows
+            ApptRepo-->>ApptSvc: list[Appointment]
+
+            ApptSvc->>ApptSvc: booked_slots = sorted({a.time_slot for a if a.status in {"scheduled", "confirmed"}})
+            alt Doctor unavailable OR not working on weekday
+                ApptSvc->>ApptSvc: available_slots = []
+            else Doctor available and works on weekday
+                ApptSvc->>ApptSvc: available_slots = [s for s in doctor.available_slots if s not in booked_slots]
+            end
+
+            ApptSvc-->>Ctrl: slot_summary dict (all_slots, booked_slots, available_slots, works_on_day)
+            Ctrl->>Ctrl: ok(data=slot_summary)
+            Ctrl-->>User: 200 OK (success=true, data=slot_summary)
+        end
+    end

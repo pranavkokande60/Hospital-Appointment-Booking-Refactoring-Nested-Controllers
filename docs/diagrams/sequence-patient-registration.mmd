@@ -1,0 +1,50 @@
+sequenceDiagram
+    autonumber
+    actor User as "Patient / Clinical Staff"
+    participant Router as "API Blueprint (router.py)"
+    participant Ctrl as "PatientController"
+    participant Svc as "PatientService"
+    participant Val as "Validators (validators.py)"
+    participant Repo as "SQLitePatientRepository"
+    participant DB as "DatabaseManager (SQLite)"
+
+    User->>Router: POST /api/patients (JSON payload)
+    Router->>Ctrl: register_patient()
+    Ctrl->>Ctrl: handle_action(action)
+    Ctrl->>Ctrl: get_json_body(required=True)
+
+    alt Missing or non-dict JSON body
+        Ctrl-->>User: 400 VALIDATION_ERROR
+    else Valid JSON object
+        Ctrl->>Ctrl: require_fields(payload, ["name", "email", "phone", "age", "gender"])
+        alt Missing required top-level field
+            Ctrl-->>User: 400 VALIDATION_ERROR (missing_fields)
+        else Required keys present
+            Ctrl->>Svc: register_patient(payload)
+            Svc->>Val: validate_non_empty_str(name), validate_email(), validate_phone(), validate_age(), validate_gender(), validate_blood_group(), validate_optional_str(), validate_boolean()
+            alt Field fails domain validation
+                Val-->>Svc: raise ValidationError
+                Svc-->>Ctrl: propagate ValidationError
+                Ctrl-->>User: 400 VALIDATION_ERROR
+            else All fields valid
+                Svc->>Repo: get_by_email(normalized_email)
+                Repo->>DB: SELECT * FROM patients WHERE LOWER(email) = ?
+                DB-->>Repo: row or None
+                Repo-->>Svc: Patient or None
+
+                alt Email already registered
+                    Svc-->>Ctrl: raise ConflictError (409)
+                    Ctrl-->>User: 409 CONFLICT_ERROR
+                else Email is unique
+                    Svc->>Svc: create Patient(id=uuid4(), timestamps=utc_now)
+                    Svc->>Repo: save(patient)
+                    Repo->>DB: INSERT INTO patients (...) ON CONFLICT(id) DO UPDATE ...
+                    DB-->>Repo: committed
+                    Repo-->>Svc: Patient
+                    Svc-->>Ctrl: Patient
+                    Ctrl->>Ctrl: created(data=patient.to_dict())
+                    Ctrl-->>User: 201 Created (success=true, data=Patient)
+                end
+            end
+        end
+    end

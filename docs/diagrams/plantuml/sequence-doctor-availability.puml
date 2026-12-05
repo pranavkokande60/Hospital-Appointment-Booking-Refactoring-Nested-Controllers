@@ -1,0 +1,56 @@
+@startuml
+title Sequence Diagram — Doctor Availability Checking (GET /api/doctors/{doctor_id}/slots)
+autonumber
+
+actor "Patient / Clinical Staff" as User
+participant "API Blueprint\n(router.py)" as Router
+participant "DoctorController" as Ctrl
+participant "AppointmentService" as ApptSvc
+participant "DoctorService" as DocSvc
+participant "SQLiteDoctorRepository" as DocRepo
+participant "SQLiteAppointmentRepository" as ApptRepo
+database "DatabaseManager\n(SQLite)" as DB
+
+User -> Router : GET /api/doctors/{doctor_id}/slots?date=YYYY-MM-DD
+Router -> Ctrl : get_doctor_slots(doctor_id)
+Ctrl -> Ctrl : handle_action(action)
+Ctrl -> Ctrl : target_date = get_query_param("date") or today
+Ctrl -> ApptSvc : get_doctor_slots_for_date(doctor_id, target_date)
+
+ApptSvc -> DocSvc : get_doctor(doctor_id)
+DocSvc -> DocRepo : get_by_id(doctor_id)
+DocRepo -> DB : SELECT * FROM doctors WHERE id = ?
+DB --> DocRepo : row or None
+DocRepo --> DocSvc : Doctor or None
+
+alt Doctor not found
+    DocSvc --> ApptSvc : raise NotFoundError
+    ApptSvc --> Ctrl : propagate NotFoundError
+    Ctrl --> User : 404 NOT_FOUND
+else Doctor found
+    DocSvc --> ApptSvc : Doctor
+    ApptSvc -> ApptSvc : validate_appointment_date(target_date, allow_past=True)
+
+    alt Invalid date string
+        ApptSvc --> Ctrl : raise ValidationError
+        Ctrl --> User : 400 VALIDATION_ERROR
+    else Valid date
+        ApptSvc -> ApptSvc : compute weekday & works_on_day
+        ApptSvc -> ApptRepo : list_all(doctor_id=doctor.id, appointment_date=normalized_date)
+        ApptRepo -> DB : SELECT a.*, ... FROM appointments a WHERE a.doctor_id = ? AND a.appointment_date = ?
+        DB --> ApptRepo : rows
+        ApptRepo --> ApptSvc : list<Appointment>
+
+        ApptSvc -> ApptSvc : extract booked_slots for ('scheduled', 'confirmed')
+        alt Not doctor.is_available or not works_on_day
+            ApptSvc -> ApptSvc : available_slots = []
+        else Doctor available & works on weekday
+            ApptSvc -> ApptSvc : available_slots = doctor.available_slots - booked_slots
+        end
+
+        ApptSvc --> Ctrl : slot_summary dict
+        Ctrl -> Ctrl : ok(data=slot_summary)
+        Ctrl --> User : 200 OK
+    end
+end
+@enduml

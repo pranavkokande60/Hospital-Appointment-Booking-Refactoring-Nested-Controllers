@@ -1,0 +1,63 @@
+sequenceDiagram
+    autonumber
+    actor User as "Patient / Clinical Staff"
+    participant Router as "API Blueprint (router.py)"
+    participant Ctrl as "AppointmentController"
+    participant ApptSvc as "AppointmentService"
+    participant PatSvc as "PatientService"
+    participant DocSvc as "DoctorService"
+    participant ApptRepo as "SQLiteAppointmentRepository"
+    participant DB as "DatabaseManager (SQLite)"
+
+    User->>Router: POST /api/appointments (JSON payload)
+    Router->>Ctrl: book_appointment()
+    Ctrl->>Ctrl: handle_action(action)
+    Ctrl->>Ctrl: get_json_body(required=True) & require_fields(["patient_id", "doctor_id", "appointment_date", "time_slot", "reason"])
+    Ctrl->>ApptSvc: book_appointment(payload)
+
+    ApptSvc->>ApptSvc: validate IDs, date (allow_past=False), time_slot (HH:MM), reason, notes
+    ApptSvc->>PatSvc: get_patient(patient_id)
+    PatSvc-->>ApptSvc: Patient (or raise 404 NotFoundError)
+
+    alt Patient is inactive (not patient.is_active)
+        ApptSvc-->>Ctrl: raise InvalidOperationError (400)
+        Ctrl-->>User: 400 INVALID_OPERATION
+    else Patient is active
+        ApptSvc->>DocSvc: get_doctor(doctor_id)
+        DocSvc-->>ApptSvc: Doctor (or raise 404 NotFoundError)
+
+        alt Doctor unavailable OR weekday not in available_days OR time_slot not in available_slots
+            ApptSvc-->>Ctrl: raise InvalidOperationError (400)
+            Ctrl-->>User: 400 INVALID_OPERATION
+        else Doctor schedule allows slot
+            ApptSvc->>ApptSvc: _ensure_no_booking_conflicts(patient.id, doctor.id, date, time_slot)
+            ApptSvc->>ApptRepo: find_active_doctor_slot(doctor_id, date, time_slot)
+            ApptRepo->>DB: SELECT ... WHERE doctor_id = ? AND appointment_date = ? AND time_slot = ? AND status IN ('scheduled', 'confirmed')
+            DB-->>ApptRepo: row or None
+            ApptRepo-->>ApptSvc: existing Appointment or None
+
+            alt Doctor slot already booked (duplicate patient or other patient)
+                ApptSvc-->>Ctrl: raise ConflictError (409)
+                Ctrl-->>User: 409 CONFLICT_ERROR
+            else Doctor slot is free
+                ApptSvc->>ApptRepo: find_active_patient_slot(patient_id, date, time_slot)
+                ApptRepo->>DB: SELECT ... WHERE patient_id = ? AND appointment_date = ? AND time_slot = ? AND status IN ('scheduled', 'confirmed')
+                DB-->>ApptRepo: row or None
+                ApptRepo-->>ApptSvc: existing Appointment or None
+
+                alt Patient already booked elsewhere at same date & slot
+                    ApptSvc-->>Ctrl: raise ConflictError (409)
+                    Ctrl-->>User: 409 CONFLICT_ERROR
+                else Conflict-free
+                    ApptSvc->>ApptSvc: create Appointment(id=uuid4(), status="scheduled", timestamps=utc_now)
+                    ApptSvc->>ApptRepo: save(appointment)
+                    ApptRepo->>DB: INSERT INTO appointments (...) & SELECT joined metadata
+                    DB-->>ApptRepo: enriched row
+                    ApptRepo-->>ApptSvc: Appointment
+                    ApptSvc-->>Ctrl: Appointment
+                    Ctrl->>Ctrl: created(data=appointment.to_dict())
+                    Ctrl-->>User: 201 Created (success=true, data=Appointment)
+                end
+            end
+        end
+    end

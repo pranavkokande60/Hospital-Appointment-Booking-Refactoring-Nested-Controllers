@@ -1,0 +1,329 @@
+classDiagram
+    direction TB
+
+    namespace Conceptual_Actors {
+        class Admin {
+            <<conceptual role>>
+            +role: str = "Hospital Administrator"
+            +managePatients()
+            +manageDoctors()
+            +toggleDoctorAvailability()
+            +manageAppointmentStatuses()
+            +viewDashboardSummary()
+        }
+    }
+    note for Admin "Conceptual operator role only; not a persisted model or DB table in app/models/ or SCHEMA_SQL."
+
+    namespace Controllers_Layer {
+        class BaseController {
+            <<base class>>
+            #_logger: Logger
+            +get_json_body(required: bool) dict~str, Any~
+            +require_fields(data: dict, fields: Sequence~str~) None
+            +get_query_param(name: str) str?
+            +ok(data: Any, message: str) tuple~Response, int~
+            +created(data: Any, message: str) tuple~Response, int~
+            +handle_action(action: Callable) tuple~Response, int~
+        }
+
+        class PatientController {
+            -_patient_service: PatientService
+            +register_patient() tuple~Response, int~
+            +list_patients() tuple~Response, int~
+            +get_patient(patient_id: str) tuple~Response, int~
+            +update_patient(patient_id: str) tuple~Response, int~
+            +delete_patient(patient_id: str) tuple~Response, int~
+        }
+
+        class DoctorController {
+            -_doctor_service: DoctorService
+            -_appointment_service: AppointmentService
+            +register_doctor() tuple~Response, int~
+            +list_doctors() tuple~Response, int~
+            +list_specializations() tuple~Response, int~
+            +get_doctor(doctor_id: str) tuple~Response, int~
+            +update_doctor(doctor_id: str) tuple~Response, int~
+            +update_availability(doctor_id: str) tuple~Response, int~
+            +get_doctor_slots(doctor_id: str) tuple~Response, int~
+        }
+
+        class AppointmentController {
+            -_appointment_service: AppointmentService
+            +book_appointment() tuple~Response, int~
+            +list_appointments() tuple~Response, int~
+            +get_appointment(appointment_id: str) tuple~Response, int~
+            +update_appointment_status(appointment_id: str) tuple~Response, int~
+            +cancel_appointment(appointment_id: str) tuple~Response, int~
+            +get_dashboard_summary() tuple~Response, int~
+        }
+    }
+
+    namespace Services_Layer {
+        class PatientService {
+            -_repo: PatientRepository
+            -_appointment_repo: AppointmentRepository?
+            +register_patient(payload: dict~str, Any~) Patient
+            +get_patient(patient_id: str) Patient
+            +list_patients(search: str?, active: str?) list~Patient~
+            +update_patient(patient_id: str, payload: dict~str, Any~) Patient
+            +delete_patient(patient_id: str) Patient
+        }
+
+        class DoctorService {
+            -_repo: DoctorRepository
+            +register_doctor(payload: dict~str, Any~) Doctor
+            +get_doctor(doctor_id: str) Doctor
+            +list_doctors(specialization: str?, available: str?, search: str?) list~Doctor~
+            +list_specializations() list~str~
+            +update_doctor(doctor_id: str, payload: dict~str, Any~) Doctor
+            +update_availability(doctor_id: str, payload: dict~str, Any~) Doctor
+        }
+
+        class AppointmentService {
+            -_repo: AppointmentRepository
+            -_patient_service: PatientService
+            -_doctor_service: DoctorService
+            +book_appointment(payload: dict~str, Any~) Appointment
+            -_ensure_no_booking_conflicts(patient_id, doctor_id, date, slot) None
+            +get_doctor_slots_for_date(doctor_id: str, appointment_date: str) dict~str, Any~
+            +get_appointment(appointment_id: str) Appointment
+            +list_appointments(patient_id?, doctor_id?, status?, appointment_date?) list~Appointment~
+            +update_appointment_status(appointment_id: str, status_value: Any, cancellation_reason: Any) Appointment
+            +cancel_appointment(appointment_id: str, cancellation_reason: Any) Appointment
+            +get_dashboard_summary() dict~str, Any~
+        }
+    }
+
+    namespace Domain_Models {
+        class Gender {
+            <<enumeration>>
+            MALE = "male"
+            FEMALE = "female"
+            OTHER = "other"
+        }
+
+        class Patient {
+            <<dataclass>>
+            +id: str
+            +name: str
+            +email: str
+            +phone: str
+            +age: int
+            +gender: str
+            +blood_group: str?
+            +medical_notes: str?
+            +is_active: bool
+            +created_at: str
+            +updated_at: str
+            +to_dict() dict~str, Any~
+        }
+
+        class Doctor {
+            <<dataclass>>
+            +id: str
+            +name: str
+            +email: str
+            +phone: str
+            +specialization: str
+            +department: str
+            +experience_years: int
+            +consultation_fee: float
+            +available_days: list~str~
+            +available_slots: list~str~
+            +is_available: bool
+            +created_at: str
+            +updated_at: str
+            +to_dict() dict~str, Any~
+        }
+
+        class AppointmentStatus {
+            <<enumeration>>
+            SCHEDULED = "scheduled"
+            CONFIRMED = "confirmed"
+            COMPLETED = "completed"
+            CANCELLED = "cancelled"
+            NO_SHOW = "no_show"
+        }
+
+        class Appointment {
+            <<dataclass>>
+            +id: str
+            +patient_id: str
+            +doctor_id: str
+            +appointment_date: str
+            +time_slot: str
+            +reason: str
+            +status: str
+            +notes: str?
+            +cancellation_reason: str?
+            +patient_name: str?
+            +doctor_name: str?
+            +doctor_specialization: str?
+            +created_at: str
+            +updated_at: str
+            +to_dict() dict~str, Any~
+        }
+    }
+
+    namespace Repositories_And_Database {
+        class PatientRepository {
+            <<interface>>
+            +save(patient: Patient) Patient
+            +get_by_id(patient_id: str) Patient?
+            +get_by_email(email: str) Patient?
+            +list_all(search: str?, is_active: bool?) list~Patient~
+            +delete(patient_id: str) Patient?
+        }
+
+        class DoctorRepository {
+            <<interface>>
+            +save(doctor: Doctor) Doctor
+            +get_by_id(doctor_id: str) Doctor?
+            +get_by_email(email: str) Doctor?
+            +list_all(specialization: str?, is_available: bool?, search: str?) list~Doctor~
+            +list_specializations() list~str~
+            +delete(doctor_id: str) Doctor?
+        }
+
+        class AppointmentRepository {
+            <<interface>>
+            +save(appointment: Appointment) Appointment
+            +get_by_id(appointment_id: str) Appointment?
+            +list_all(patient_id?, doctor_id?, status?, appointment_date?) list~Appointment~
+            +find_active_doctor_slot(doctor_id, date, slot, exclude_id?) Appointment?
+            +find_active_patient_slot(patient_id, date, slot, exclude_id?) Appointment?
+            +count_by_status() dict~str, int~
+        }
+
+        class SQLitePatientRepository {
+            -_db: DatabaseManager
+            -_row_to_patient(row: Row)$ Patient
+            +save(patient: Patient) Patient
+            +get_by_id(patient_id: str) Patient?
+            +get_by_email(email: str) Patient?
+            +list_all(search: str?, is_active: bool?) list~Patient~
+            +delete(patient_id: str) Patient?
+        }
+
+        class SQLiteDoctorRepository {
+            -_db: DatabaseManager
+            -_row_to_doctor(row: Row)$ Doctor
+            +save(doctor: Doctor) Doctor
+            +get_by_id(doctor_id: str) Doctor?
+            +get_by_email(email: str) Doctor?
+            +list_all(specialization?, is_available?, search?) list~Doctor~
+            +list_specializations() list~str~
+            +delete(doctor_id: str) Doctor?
+        }
+
+        class SQLiteAppointmentRepository {
+            -_db: DatabaseManager
+            -_row_to_appointment(row: Row)$ Appointment
+            -_find_active_conflict(col, entity_id, date, slot, exclude_id?) Appointment?
+            +save(appointment: Appointment) Appointment
+            +get_by_id(appointment_id: str) Appointment?
+            +list_all(patient_id?, doctor_id?, status?, appointment_date?) list~Appointment~
+            +find_active_doctor_slot(doctor_id, date, slot, exclude_id?) Appointment?
+            +find_active_patient_slot(patient_id, date, slot, exclude_id?) Appointment?
+            +count_by_status() dict~str, int~
+        }
+
+        class DatabaseManager {
+            +db_path: str
+            -_memory_conn: Connection?
+            -_create_connection() Connection
+            +session() Iterator~Connection~
+            +initialize_schema() None
+            +close() None
+        }
+    }
+
+    namespace Error_Handling_And_Config {
+        class AppConfig {
+            <<frozen dataclass>>
+            +env: str
+            +host: str
+            +port: int
+            +debug: bool
+            +testing: bool
+            +secret_key: str
+            +database_path: str
+            +seed_demo_data: bool
+            +log_level: str
+            +hospital_name: str
+            +to_flask_mapping() dict~str, object~
+        }
+
+        class AppError {
+            +status_code: int
+            +error_code: str
+            +message: str
+            +details: Any
+        }
+        class ValidationError {
+            +status_code = 400
+            +error_code = "VALIDATION_ERROR"
+        }
+        class NotFoundError {
+            +status_code = 404
+            +error_code = "NOT_FOUND"
+        }
+        class ConflictError {
+            +status_code = 409
+            +error_code = "CONFLICT_ERROR"
+        }
+        class InvalidOperationError {
+            +status_code = 400
+            +error_code = "INVALID_OPERATION"
+        }
+    }
+
+    %% Inheritance
+    BaseController <|-- PatientController
+    BaseController <|-- DoctorController
+    BaseController <|-- AppointmentController
+    AppError <|-- ValidationError
+    AppError <|-- NotFoundError
+    AppError <|-- ConflictError
+    AppError <|-- InvalidOperationError
+
+    %% Interface realization
+    PatientRepository <|.. SQLitePatientRepository
+    DoctorRepository <|.. SQLiteDoctorRepository
+    AppointmentRepository <|.. SQLiteAppointmentRepository
+
+    %% Conceptual Admin interactions
+    Admin ..> PatientController : manages patients
+    Admin ..> DoctorController : registers & updates availability
+    Admin ..> AppointmentController : reviews KPIs & transitions status
+
+    %% Controller -> Service dependencies
+    PatientController --> "1" PatientService : delegates
+    DoctorController --> "1" DoctorService : delegates
+    DoctorController --> "1" AppointmentService : slot availability
+    AppointmentController --> "1" AppointmentService : delegates
+    BaseController ..> AppError : catches & formats
+
+    %% Service -> Service & Repository dependencies
+    AppointmentService --> "1" PatientService : verifies patient
+    AppointmentService --> "1" DoctorService : verifies schedule
+    PatientService --> "1" PatientRepository : persists via
+    PatientService --> "0..1" AppointmentRepository : active booking guard
+    DoctorService --> "1" DoctorRepository : persists via
+    AppointmentService --> "1" AppointmentRepository : persists & checks conflicts
+
+    %% Repository -> DatabaseManager
+    SQLitePatientRepository --> "1" DatabaseManager : queries via
+    SQLiteDoctorRepository --> "1" DatabaseManager : queries via
+    SQLiteAppointmentRepository --> "1" DatabaseManager : queries via
+
+    %% Domain entity associations
+    Patient "1" -- "0..*" Appointment : books
+    Doctor "1" -- "0..*" Appointment : conducts
+    Patient ..> Gender : validates against
+    Appointment ..> AppointmentStatus : lifecycle state
+
+    %% Service -> Domain Model creation/usage
+    PatientService ..> Patient : manages
+    DoctorService ..> Doctor : manages
+    AppointmentService ..> Appointment : manages

@@ -1,0 +1,42 @@
+sequenceDiagram
+    autonumber
+    actor User as "Patient / Clinical Staff"
+    participant Router as "API Blueprint (router.py)"
+    participant Ctrl as "AppointmentController"
+    participant ApptSvc as "AppointmentService"
+    participant ApptRepo as "SQLiteAppointmentRepository"
+    participant DB as "DatabaseManager (SQLite)"
+
+    User->>Router: DELETE /api/appointments/{appointment_id} (optional JSON body)
+    Router->>Ctrl: cancel_appointment(appointment_id)
+    Ctrl->>Ctrl: handle_action(action)
+    Ctrl->>Ctrl: get_json_body(required=False)
+    Ctrl->>ApptSvc: cancel_appointment(appointment_id, cancellation_reason)
+
+    ApptSvc->>ApptSvc: get_appointment(appointment_id)
+    ApptSvc->>ApptRepo: get_by_id(cleaned_id)
+    ApptRepo->>DB: SELECT a.*, p.name, d.name, d.specialization FROM appointments a LEFT JOIN ... WHERE a.id = ?
+    DB-->>ApptRepo: row or None
+    ApptRepo-->>ApptSvc: Appointment or None
+
+    alt Appointment not found
+        ApptSvc-->>Ctrl: raise NotFoundError (404)
+        Ctrl-->>User: 404 NOT_FOUND
+    else Appointment exists
+        ApptSvc->>ApptSvc: check current_status in CANCELLABLE_STATUSES {"scheduled", "confirmed"}
+        alt Current status is terminal ("completed", "cancelled", or "no_show")
+            ApptSvc-->>Ctrl: raise InvalidOperationError (400)
+            Ctrl-->>User: 400 INVALID_OPERATION
+        else Status is "scheduled" or "confirmed"
+            ApptSvc->>ApptSvc: validate_optional_str(cancellation_reason, max_length=300)
+            ApptSvc->>ApptSvc: status = "cancelled", updated_at = utc_now
+            ApptSvc->>ApptRepo: save(appointment)
+            ApptRepo->>DB: INSERT INTO appointments (...) ON CONFLICT(id) DO UPDATE SET status='cancelled', cancellation_reason=..., updated_at=...
+            DB-->>ApptRepo: committed & joined row fetched
+            ApptRepo-->>ApptSvc: updated Appointment
+            ApptSvc-->>Ctrl: Appointment
+            Ctrl->>Ctrl: ok(data=appointment.to_dict())
+            Ctrl-->>User: 200 OK (success=true, data=Appointment)
+            Note over ApptRepo,DB: Slot is now freed because active conflict queries only match ('scheduled', 'confirmed')
+        end
+    end

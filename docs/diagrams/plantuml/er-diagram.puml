@@ -1,0 +1,55 @@
+@startuml
+title Hospital Appointment Booking System — Entity-Relationship Diagram
+hide circle
+skinparam linetype ortho
+
+entity "patients" as PATIENTS {
+  * id : TEXT <<PK>>
+  --
+  * name : TEXT
+  * email : TEXT <<UK>>
+  * phone : TEXT
+  * age : INTEGER
+  * gender : TEXT
+    blood_group : TEXT
+    medical_notes : TEXT
+  * is_active : INTEGER (DEFAULT 1)
+  * created_at : TEXT
+  * updated_at : TEXT
+}
+
+entity "doctors" as DOCTORS {
+  * id : TEXT <<PK>>
+  --
+  * name : TEXT
+  * email : TEXT <<UK>>
+  * phone : TEXT
+  * specialization : TEXT <<IDX>>
+  * department : TEXT
+  * experience_years : INTEGER (DEFAULT 1)
+  * consultation_fee : REAL (DEFAULT 100.0)
+  * available_days : TEXT (JSON)
+  * available_slots : TEXT (JSON)
+  * is_available : INTEGER (DEFAULT 1) <<IDX>>
+  * created_at : TEXT
+  * updated_at : TEXT
+}
+
+entity "appointments" as APPOINTMENTS {
+  * id : TEXT <<PK>>
+  --
+  * patient_id : TEXT <<FK>> <<IDX>>
+  * doctor_id : TEXT <<FK>> <<IDX>>
+  * appointment_date : TEXT <<IDX>>
+  * time_slot : TEXT <<IDX>>
+  * reason : TEXT
+    notes : TEXT
+    cancellation_reason : TEXT
+  * status : TEXT <<IDX>>
+  * created_at : TEXT
+  * updated_at : TEXT
+}
+
+PATIENTS ||--o{ APPOINTMENTS : "books (ON DELETE CASCADE)"
+DOCTORS ||--o{ APPOINTMENTS : "conducts (ON DELETE CASCADE)"
+@enduml

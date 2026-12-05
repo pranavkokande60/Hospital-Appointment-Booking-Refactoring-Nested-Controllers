@@ -1,0 +1,43 @@
+@startuml
+title Sequence Diagram — Appointment Cancellation (DELETE /api/appointments/{appointment_id})
+autonumber
+
+actor "Patient / Clinical Staff" as User
+participant "API Blueprint\n(router.py)" as Router
+participant "AppointmentController" as Ctrl
+participant "AppointmentService" as ApptSvc
+participant "SQLiteAppointmentRepository" as ApptRepo
+database "DatabaseManager\n(SQLite)" as DB
+
+User -> Router : DELETE /api/appointments/{appointment_id}
+Router -> Ctrl : cancel_appointment(appointment_id)
+Ctrl -> Ctrl : handle_action(action)
+Ctrl -> Ctrl : payload = get_json_body(required=False)
+Ctrl -> ApptSvc : cancel_appointment(appointment_id, payload.get("cancellation_reason"))
+
+ApptSvc -> ApptSvc : get_appointment(appointment_id)
+ApptSvc -> ApptRepo : get_by_id(cleaned_id)
+ApptRepo -> DB : SELECT a.*, ... FROM appointments a WHERE a.id = ?
+DB --> ApptRepo : row or None
+ApptRepo --> ApptSvc : Appointment or None
+
+alt Appointment not found
+    ApptSvc --> Ctrl : raise NotFoundError
+    Ctrl --> User : 404 NOT_FOUND
+else Appointment exists
+    ApptSvc -> ApptSvc : check current_status in {"scheduled", "confirmed"}
+    alt Terminal status ("completed", "cancelled", "no_show")
+        ApptSvc --> Ctrl : raise InvalidOperationError
+        Ctrl --> User : 400 INVALID_OPERATION
+    else Cancellable status
+        ApptSvc -> ApptSvc : validate cancellation_reason, set status="cancelled", update updated_at
+        ApptSvc -> ApptRepo : save(appointment)
+        ApptRepo -> DB : INSERT INTO appointments (...) ON CONFLICT(id) DO UPDATE ...
+        DB --> ApptRepo : updated joined row
+        ApptRepo --> ApptSvc : Appointment
+        ApptSvc --> Ctrl : Appointment
+        Ctrl -> Ctrl : ok(data=appointment.to_dict())
+        Ctrl --> User : 200 OK
+    end
+end
+@enduml
